@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Arena - Game GitHub</title>
+    <!-- Phaser 3 CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0f172a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        #game-container {
+            border: 4px solid #38bdf8;
+            border-radius: 12px;
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.5);
+            overflow: hidden;
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background-color: #000;
+        }
+        #start-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 16px 32px;
+            font-size: 22px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(45deg, #06b6d4, #3b82f6);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.8);
+            z-index: 10;
+        }
+        #start-btn:hover {
+            background: linear-gradient(45deg, #3b82f6, #06b6d4);
+            scale: 1.05;
+        }
+        .controls-info {
+            margin-top: 15px;
+            background: #1e293b;
+            padding: 12px 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <button id="start-btn" onclick="startGame()">KLIK UNTUK MULAI MAIN 🎮</button>
+    </div>
+    <div class="controls-info">
+        <p><strong>Kontrol:</strong> Player 1 (W/A/S/D) | Player 2 / AI (Panah Directional) | Ganti Mode (M)</p>
+    </div>
+
+<script>
+let audioCtx;
+
+function playSound(freq, type = 'sine', duration = 0.1) {
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    } catch(e) {}
+}
+
+let game;
+let player1, player2, coins;
+let cursors, keys;
+let scoreP1 = 0, scoreP2 = 0;
+let scoreText, timerText, levelText, modeText;
+let timeLeft = 30;
+let level = 1;
+let isVsAI = true;
+let timerEvent;
+
+function startGame() {
+    document.getElementById('start-btn').style.display = 'none';
+    
+    // Inisialisasi Audio saat diklik
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    const config = {
+        type: Phaser.CANVAS, // Menggunakan CANVAS agar stabil di semua browser
+        width: 800,
+        height: 600,
+        parent: 'game-container',
+        physics: {
+            default: 'arcade',
+            arcade: { debug: false }
+        },
+        scene: {
+            preload: preload,
+            create: create,
+            update: update
+        }
+    };
+
+    game = new Phaser.Game(config);
+}
+
+function preload() {
+    // Generate Karakter Player 1 (Biru)
+    let g1 = this.make.graphics({x: 0, y: 0, add: false});
+    g1.fillStyle(0x38bdf8, 1);
+    g1.fillCircle(16, 16, 16);
+    g1.generateTexture('p1', 32, 32);
+
+    // Generate Karakter Player 2 (Merah)
+    let g2 = this.make.graphics({x: 0, y: 0, add: false});
+    g2.fillStyle(0xf43f5e, 1);
+    g2.fillCircle(16, 16, 16);
+    g2.generateTexture('p2', 32, 32);
+
+    // Generate Koin (Kuning)
+    let g3 = this.make.graphics({x: 0, y: 0, add: false});
+    g3.fillStyle(0xfacc15, 1);
+    g3.fillStar(12, 12, 5, 12, 6);
+    g3.generateTexture('coin', 24, 24);
+}
+
+function create() {
+    // 1. Background Grid
+    this.add.rectangle(400, 300, 800, 600, 0x0f172a);
+    this.add.grid(400, 300, 800, 600, 40, 40, 0x1e293b, 0.5, 0x334155, 0.8);
+
+    // 2. Player
+    player1 = this.physics.add.sprite(200, 300, 'p1').setCollideWorldBounds(true);
+    player2 = this.physics.add.sprite(600, 300, 'p2').setCollideWorldBounds(true);
+
+    // 3. Koin
+    coins = this.physics.add.group();
+    for (let i = 0; i < 5; i++) {
+        spawnCoin();
+    }
+
+    // 4. Input
+    cursors = this.input.keyboard.createCursorKeys();
+    keys = this.input.keyboard.addKeys('W,A,S,D');
+    
+    this.input.keyboard.on('keydown-M', () => {
+        isVsAI = !isVsAI;
+        modeText.setText(`Mode: ${isVsAI ? 'Vs AI (Komputer)' : '2 Player (Lokal)'}`);
+        playSound(600, 'square', 0.15);
+    });
+
+    // 5. UI Teks
+    scoreText = this.add.text(16, 16, 'P1: 0 | AI: 0', { fontSize: '20px', fill: '#fff' });
+    levelText = this.add.text(16, 45, 'Level: 1', { fontSize: '18px', fill: '#38bdf8' });
+    timerText = this.add.text(650, 16, 'Waktu: 30', { fontSize: '20px', fill: '#facc15' });
+    modeText = this.add.text(230, 560, 'Mode: Vs AI (Tekan M untuk ganti)', { fontSize: '16px', fill: '#94a3b8' });
+
+    // 6. Tabrakan
+    this.physics.add.overlap(player1, coins, collectCoinP1, null, this);
+    this.physics.add.overlap(player2, coins, collectCoinP2, null, this);
+
+    // 7. Timer
+    timerEvent = this.time.addEvent({
+        delay: 1000,
+        callback: updateTimer,
+        callbackScope: this,
+        loop: true
+    });
+}
+
+function spawnCoin() {
+    let x = Phaser.Math.Between(50, 750);
+    let y = Phaser.Math.Between(50, 520);
+    coins.create(x, y, 'coin');
+}
+
+function update() {
+    if (!player1) return;
+
+    const speed = 200 + (level * 20);
+
+    // Player 1 (WASD)
+    player1.setVelocity(0);
+    if (keys.A.isDown) player1.setVelocityX(-speed);
+    else if (keys.D.isDown) player1.setVelocityX(speed);
+    if (keys.W.isDown) player1.setVelocityY(-speed);
+    else if (keys.S.isDown) player1.setVelocityY(speed);
+
+    // Player 2 / AI
+    player2.setVelocity(0);
+    if (isVsAI) {
+        let closestCoin = null;
+        let minDistance = Infinity;
+
+        coins.children.iterate(coin => {
+            if (coin && coin.active) {
+                let dist = Phaser.Math.Distance.Between(player2.x, player2.y, coin.x, coin.y);
+                if (dist < minDistance) {
+                    minDistance = dist;
+                    closestCoin = coin;
+                }
+            }
+        });
+
+        if (closestCoin) {
+            this.physics.moveToObject(player2, closestCoin, speed * 0.85);
+        }
+    } else {
+        if (cursors.left.isDown) player2.setVelocityX(-speed);
+        else if (cursors.right.isDown) player2.setVelocityX(speed);
+        if (cursors.up.isDown) player2.setVelocityY(-speed);
+        else if (cursors.down.isDown) player2.setVelocityY(speed);
+    }
+}
+
+function collectCoinP1(player, coin) {
+    coin.destroy();
+    scoreP1 += 10;
+    playSound(800, 'sine', 0.1);
+    updateScore();
+    checkNextLevel.call(this);
+}
+
+function collectCoinP2(player, coin) {
+    coin.destroy();
+    scoreP2 += 10;
+    playSound(400, 'sine', 0.1);
+    updateScore();
+    checkNextLevel.call(this);
+}
+
+function updateScore() {
+    scoreText.setText(`P1: ${scoreP1} | ${isVsAI ? 'AI' : 'P2'}: ${scoreP2}`);
+}
+
+function updateTimer() {
+    timeLeft--;
+    timerText.setText(`Waktu: ${timeLeft}`);
+
+    if (timeLeft <= 5 && timeLeft > 0) {
+        playSound(300, 'square', 0.05);
+    }
+
+    if (timeLeft <= 0) {
+        playSound(150, 'sawtooth', 0.4);
+        game.scene.scenes[0].physics.pause();
+        timerEvent.remove();
+        let winner = scoreP1 > scoreP2 ? 'Player 1 Menang!' : (scoreP2 > scoreP1 ? `${isVsAI ? 'AI' : 'Player 2'} Menang!` : 'Seri!');
+        game.scene.scenes[0].add.text(280, 280, `GAME OVER\n${winner}`, { fontSize: '32px', fill: '#f43f5e', align: 'center' });
+    }
+}
+
+function checkNextLevel() {
+    if (coins.countActive(true) === 0) {
+        level++;
+        timeLeft += 15;
+        playSound(1000, 'triangle', 0.3);
+        levelText.setText(`Level: ${level}`);
+        
+        for (let i = 0; i < 5; i++) {
+            spawnCoin();
+        }
+    }
+}
+</script>
+</body>
+</html>
